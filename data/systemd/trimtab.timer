@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Trimtab security checkup
+
+[Timer]
+OnCalendar=daily
+# Spread load on the admin's ntfy server; catch up after the machine was off.
+RandomizedDelaySec=2h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

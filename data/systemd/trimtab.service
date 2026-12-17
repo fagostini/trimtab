@@ -1,0 +1,34 @@
+[Unit]
+Description=Trimtab security checkup (report-only)
+Wants=network-online.target
+After=network-online.target fwupd.service packagekit.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/trimtab run
+EnvironmentFile=/etc/trimtab/agent.env
+# Token stays out of the environment file; root-only on disk, readable only by this unit.
+LoadCredential=ntfy-token:/etc/trimtab/ntfy-token
+StateDirectory=trimtab
+CacheDirectory=trimtab
+# fwupdmgr and flatpak want a writable home for their caches.
+Environment=HOME=%C/trimtab XDG_CACHE_HOME=%C/trimtab
+
+# Unprivileged and read-only: every check reads D-Bus, /sys, /proc or package metadata.
+DynamicUser=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

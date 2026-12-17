@@ -1,11 +1,11 @@
 //! Read-only posture checks. Each check runs unprivileged and returns a `Finding`;
 //! a check that can't run says `Unknown`, never `Ok`.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
 use std::process::{Command, Stdio};
 
-#[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Ok,
@@ -22,10 +22,20 @@ pub struct Finding {
     pub detail: String,
     /// Written for the relative at the keyboard, not for the admin.
     pub fix_hint: &'static str,
+    /// A warning still open after this many days becomes a failure (the agent tracks the age).
+    #[serde(skip)]
+    pub escalate_after_days: Option<u64>,
 }
 
 fn finding(id: &'static str, title: &'static str, status: Status, detail: impl Into<String>, fix_hint: &'static str) -> Finding {
-    Finding { id, status, title, detail: detail.into(), fix_hint }
+    Finding { id, status, title, detail: detail.into(), fix_hint, escalate_after_days: None }
+}
+
+impl Finding {
+    fn escalate_after(mut self, days: u64) -> Self {
+        self.escalate_after_days = Some(days);
+        self
+    }
 }
 
 /// Runs a command with a time limit and C locale. `None` if it is missing or timed out;
@@ -94,7 +104,8 @@ pub fn check_hsi(security: Option<&Value>) -> Finding {
     if !issues.is_empty() {
         detail += &format!("; runtime issues: {}", issues.join(", "));
     }
-    // ponytail: "regressed since last report" needs saved state, comes with the agent (M2)
+    // ponytail: the agent alerts on status changes only, so HSI 3 → 2 (still ok) is silent;
+    // keep the last level in state if that turns out to matter
     f(if level >= 1 { Status::Ok } else { Status::Warn }, detail)
 }
 
@@ -107,8 +118,7 @@ pub fn check_firmware_updates(updates: Option<&Value>) -> Finding {
         return f(Status::Ok, "none pending".into());
     }
     let names: Vec<&str> = devs.iter().filter_map(|d| d["Name"].as_str()).collect();
-    // ponytail: "pending > 30 days" needs first-seen state, comes with the agent (M2)
-    f(Status::Warn, format!("{} pending: {}", names.len(), names.join(", ")))
+    f(Status::Warn, format!("{} pending: {}", names.len(), names.join(", "))).escalate_after(30)
 }
 
 // ---------- Secure Boot, UEFI certificates, TPM ----------
@@ -296,9 +306,10 @@ pub fn check_os_updates(pending: Option<Pending>, list_age_days: Option<u64>) ->
     if let Some(d) = stale {
         detail += &format!("; package list last refreshed {d} days ago");
     }
-    // ponytail: age escalation (security > 7 days, any > 30 days = fail) needs first-seen state (M2)
     let status = if p.total > 0 || stale.is_some() { Status::Warn } else { Status::Ok };
-    f(status, detail)
+    // ponytail: the age counts from the first warning, so a security update that joins
+    // older normal ones escalates early; per-package first-seen if that ever matters
+    f(status, detail).escalate_after(if p.security > 0 { 7 } else { 30 })
 }
 
 pub fn pending_updates() -> Option<Pending> {
@@ -347,7 +358,7 @@ pub fn check_flatpak() -> Option<Finding> {
     if !broken.is_empty() {
         detail += &format!("; unreachable remotes: {}", broken.join(", "));
     }
-    Some(f(if apps.is_empty() { Status::Ok } else { Status::Warn }, detail))
+    Some(f(if apps.is_empty() { Status::Ok } else { Status::Warn }, detail).escalate_after(30))
 }
 
 // ---------- OS end of life ----------
