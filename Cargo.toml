@@ -16,6 +16,10 @@ ureq = "3.6.0"
 # Pairing, end-to-end encryption and the relay client, shared with Hearth.
 hearth-core = { git = "https://github.com/fagostini/hearth", rev = "44616f6b5de35dfd4fc3c63ac95da568098d5b1b", features = ["client"] }
 
+# The app's Rust core; `cargo build` at the root still builds only the agent.
+[workspace]
+members = ["app/rust"]
+
 [profile.release]
 strip = true
 lto = true

@@ -7,6 +7,8 @@ pub mod agent;
 pub mod checks;
 
 use checks::{Finding, Status};
+/// Atomic, fsynced, owner-only file replace (from Hearth); the app saves its state with it.
+pub use hearth_core::replace_file;
 use serde::{Deserialize, Serialize};
 
 /// One check result as it travels to the admin.

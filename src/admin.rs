@@ -127,6 +127,12 @@ impl Admin {
         Ok(out)
     }
 
+    /// Stop accepting reports from a device (sold, reinstalled, or paired again). By topic:
+    /// names needn't be unique.
+    pub fn forget(&mut self, topic: &str) {
+        self.devices.retain(|d| d.topic != topic);
+    }
+
     /// Devices that stopped reporting.
     pub fn silent(&self, now: u64) -> Vec<&Device> {
         self.devices.iter().filter(|d| now.saturating_sub(d.last_seen) > SILENT_AFTER).collect()

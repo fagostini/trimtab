@@ -3,9 +3,10 @@
 Read-only security checkup for family Linux machines. Plan, design rules and review:
 `~/Projects/thinktank/Privacy/02-security-checkup.md`.
 
-Status: **M4 started**: the agent pairs with the admin and sends end-to-end encrypted reports
-(Rust side done; the Flutter app isn't started, `examples/admin.rs` stands in for it). Unpaired,
-it still pushes plain notifications to your own ntfy server (M2).
+Status: **M4 started**: the agent pairs with the admin's app and sends end-to-end encrypted
+reports. The Flutter app (`app/`, Android + Linux) lists devices, shows findings and fix hints,
+makes pairing codes and checks hourly in the background on Android. Unpaired, the agent still
+pushes plain notifications to your own ntfy server (M2).
 
 ```bash
 cargo run -- report          # table, with fix hints for warnings
@@ -47,6 +48,18 @@ ciphertext. Pairing and encryption come from Hearth's `hearth-core`.
 
 **Unpaired (plain).** Public ntfy.sh is refused; the server must be HTTPS with a token (plain
 HTTP and no token are allowed only for localhost, for testing).
+
+## App
+
+```bash
+cd app && flutter run -d linux                      # or an Android device
+flutter_rust_bridge_codegen generate                # after changing app/rust/src/api.rs
+cargo build -p trimtab -p trimtab_bridge            # then, with a relay running:
+TRIMTAB_E2E_RELAY=http://127.0.0.1:8080 flutter test test/e2e_test.dart
+```
+
+`app/rust` wraps `trimtab::admin`; its state (admin key, pairings, last reports) is one file
+encrypted with a key from the platform keystore.
 
 ## Packages (M3)
 
