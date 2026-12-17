@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+#DEBHELPER#
+[ ! -d /run/systemd/system ] || systemctl daemon-reload || true
+# Purge: settings, token, and the agent's state and cache (DynamicUser keeps them under private/).
+if [ "$1" = purge ]; then
+    rm -rf /etc/trimtab /var/lib/private/trimtab /var/lib/trimtab /var/cache/private/trimtab /var/cache/trimtab
+fi

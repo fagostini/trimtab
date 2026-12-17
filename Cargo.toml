@@ -2,8 +2,53 @@
 name = "trimtab"
 version = "0.1.0"
 edition = "2024"
+description = "Read-only security checkup for family Linux machines, with ntfy reports"
+license = "GPL-3.0-only"
+authors = ["Federico Agostini <fedagoplay@proton.me>"]
+repository = "https://github.com/fagostini/trimtab"
 
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 ureq = "3.6.0"
+
+[profile.release]
+strip = true
+lto = true
+
+[package.metadata.deb]
+section = "admin"
+depends = "$auto, coreutils"
+recommends = "fwupd, packagekit-tools"
+suggests = "flatpak"
+extended-description = """\
+Checks firmware security (fwupd HSI), Secure Boot and its 2023 certificates, TPM, disk \
+encryption, firewall, pending system, firmware and Flatpak updates and OS end of life. \
+A daily timer pushes changes and a weekly summary to your own ntfy server. Report-only: \
+it never accepts commands. Run `trimtab report` to see exactly what it sends."""
+assets = [
+    ["target/release/trimtab", "usr/bin/", "755"],
+    ["data/etc/agent.env.example", "usr/share/doc/trimtab/", "644"],
+    ["README.md", "usr/share/doc/trimtab/", "644"],
+    # Units by hand, not cargo-deb's systemd-units: it installs to /lib, which dpkg trips over on
+    # merged-/usr systems. Not enabled on install: nothing to send to until /etc/trimtab is filled in.
+    ["data/systemd/trimtab.service", "usr/lib/systemd/system/", "644"],
+    ["data/systemd/trimtab.timer", "usr/lib/systemd/system/", "644"],
+]
+maintainer-scripts = "packaging/deb/"
+
+[package.metadata.generate-rpm]
+summary = "Read-only security checkup for family Linux machines"
+recommends = { fwupd = "*", PackageKit = "*" }
+suggests = { flatpak = "*" }
+post_install_script = "packaging/rpm/post_install.sh"
+pre_uninstall_script = "packaging/rpm/pre_uninstall.sh"
+post_uninstall_script = "packaging/rpm/post_uninstall.sh"
+assets = [
+    { source = "target/release/trimtab", dest = "/usr/bin/trimtab", mode = "755" },
+    { source = "data/systemd/trimtab.service", dest = "/usr/lib/systemd/system/trimtab.service", mode = "644" },
+    { source = "data/systemd/trimtab.timer", dest = "/usr/lib/systemd/system/trimtab.timer", mode = "644" },
+    { source = "data/etc/agent.env.example", dest = "/usr/share/doc/trimtab/agent.env.example", mode = "644", doc = true },
+    { source = "README.md", dest = "/usr/share/doc/trimtab/README.md", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/licenses/trimtab/LICENSE", mode = "644", doc = true },
+]

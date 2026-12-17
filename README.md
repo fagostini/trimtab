@@ -23,7 +23,7 @@ a weekly summary (also on the first run), or, in between, an alert when somethin
 Fixes are silent until the summary; unknown results never alert. Update warnings turn into
 failures after 30 days (7 for security updates).
 
-Install (until packages exist, M3):
+Install from source:
 
 ```bash
 cargo build --release
@@ -37,3 +37,16 @@ sudo systemctl start trimtab.service && journalctl -u trimtab.service -n 20
 
 Public ntfy.sh is refused; the server must be HTTPS with a token (plain HTTP and no token
 are allowed only for localhost, for testing).
+
+## Packages (M3)
+
+```bash
+packaging/build.sh   # .deb + .rpm, binary built on Ubuntu 22.04 so it runs on 22.04+ / Debian 12+ / Mint 21+
+```
+
+Output: `target/debian/*.deb`, `target/generate-rpm/*.rpm`. AUR: `packaging/aur/PKGBUILD` (builds
+from the `v<version>` tag). Packages install the units under `/usr/lib/systemd/system` but don't
+enable the timer: the install message lists the three setup steps. Removing stops the timer;
+purging (deb) also deletes `/etc/trimtab` and the agent's state.
+
+A plain `cargo deb` on a newer host makes a package that needs that host's glibc.

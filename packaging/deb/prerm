@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+#DEBHELPER#
+# Removal (not upgrade): stop reporting.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl disable --now trimtab.timer trimtab.service 2>/dev/null || true
+fi
