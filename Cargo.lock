@@ -271,6 +271,7 @@ dependencies = [
 [[package]]
 name = "hearth-core"
 version = "0.1.3"
+source = "git+https://github.com/fagostini/hearth?rev=44616f6b5de35dfd4fc3c63ac95da568098d5b1b#44616f6b5de35dfd4fc3c63ac95da568098d5b1b"
 dependencies = [
  "anyhow",
  "base64",
