@@ -7,7 +7,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 podman run --rm \
-    -v "$PWD":/src -v "$HOME/.cargo":/cargo -v "$HOME/.rustup":/rustup:ro \
+    -v "$PWD":/src -v "$PWD/../hearth":/hearth:ro -v "$HOME/.cargo":/cargo -v "$HOME/.rustup":/rustup:ro \
     -e CARGO_HOME=/cargo -e RUSTUP_HOME=/rustup -e PATH=/cargo/bin:/usr/bin:/bin \
     -w /src docker.io/library/ubuntu:22.04 sh -c '
         apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc libc6-dev >/dev/null

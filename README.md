@@ -3,13 +3,16 @@
 Read-only security checkup for family Linux machines. Plan, design rules and review:
 `~/Projects/thinktank/Privacy/02-security-checkup.md`.
 
-Status: **M2**, daily agent pushing to your own ntfy server (plain text over HTTPS + token; end-to-end encryption is M4).
+Status: **M4 started**: the agent pairs with the admin and sends end-to-end encrypted reports
+(Rust side done; the Flutter app isn't started, `examples/admin.rs` stands in for it). Unpaired,
+it still pushes plain notifications to your own ntfy server (M2).
 
 ```bash
 cargo run -- report          # table, with fix hints for warnings
 cargo run -- report --json   # what the agent knows about this machine
 cargo run -- run --dry-run   # the message the agent would push now
 cargo test
+cargo run --example admin -- admin.json new https://ntfy.sh   # admin stand-in: new | offer | poll | list
 ```
 
 Runs unprivileged. Sources: fwupd (`fwupdmgr`), efivars, `/sys/class/tpm`, `lsblk`, `/proc/swaps`,
@@ -28,15 +31,22 @@ Install from source:
 ```bash
 cargo build --release
 sudo install -m755 target/release/trimtab /usr/bin/trimtab
-sudo install -Dm644 data/etc/agent.env.example /etc/trimtab/agent.env      # then edit it
+sudo install -Dm600 data/etc/agent.env.example /etc/trimtab/agent.env      # then edit it
 sudo install -m600 /dev/null /etc/trimtab/ntfy-token                       # then put the token in
 sudo install -m644 data/systemd/trimtab.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now trimtab.timer
 sudo systemctl start trimtab.service && journalctl -u trimtab.service -n 20
 ```
 
-Public ntfy.sh is refused; the server must be HTTPS with a token (plain HTTP and no token
-are allowed only for localhost, for testing).
+**Paired (end-to-end encrypted).** `examples/admin.rs … offer` prints a one-time
+`TRIMTAB_PAIR_CODE=…` line (valid 2 days, one device). Put it in the device's
+`/etc/trimtab/agent.env` and start the service: the agent pairs, then sends its full report
+every run, plus the summary or alert title for the admin's notification. The relay (any ntfy
+server, ntfy.sh included) sees only public keys, the device name once at pairing, and
+ciphertext. Pairing and encryption come from Hearth's `hearth-core`.
+
+**Unpaired (plain).** Public ntfy.sh is refused; the server must be HTTPS with a token (plain
+HTTP and no token are allowed only for localhost, for testing).
 
 ## Packages (M3)
 

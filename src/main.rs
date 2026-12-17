@@ -1,19 +1,5 @@
-mod agent;
-mod checks;
-
-use checks::{Finding, Status};
-use serde::Serialize;
 use std::time::{SystemTime, UNIX_EPOCH};
-
-/// What the agent will send. `trimtab report` prints exactly this, so the relative can see it.
-#[derive(Serialize)]
-struct Report {
-    device: String,
-    os: String,
-    agent_version: &'static str,
-    at: u64,
-    findings: Vec<Finding>,
-}
+use trimtab::{agent, checks, checks::Status};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -30,18 +16,11 @@ fn main() {
             return;
         }
         _ => {
-            eprintln!("usage: trimtab report [--json]   print this machine's checks\n       trimtab run [--dry-run]    agent: push changes and the weekly summary to ntfy");
+            eprintln!("usage: trimtab report [--json]   print this machine's checks\n       trimtab run [--dry-run]    agent: send the report to the admin");
             std::process::exit(2);
         }
     }
-    let os_release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
-    let report = Report {
-        device: std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string(),
-        os: checks::os_release_field(&os_release, "PRETTY_NAME").unwrap_or("unknown").to_string(),
-        agent_version: env!("CARGO_PKG_VERSION"),
-        at: now,
-        findings: checks::run_all(now),
-    };
+    let report = trimtab::report(&trimtab::hostname(), &checks::run_all(now), now);
 
     if flag("--json") {
         println!("{}", serde_json::to_string_pretty(&report).expect("report serialises"));
@@ -56,7 +35,7 @@ fn main() {
             Status::Unknown => "?",
         };
         println!("{tag:<5} {:<32} {}", f.title, f.detail);
-        if matches!(f.status, Status::Warn | Status::Fail) {
+        if !f.fix_hint.is_empty() {
             println!("      → {}", f.fix_hint);
         }
     }

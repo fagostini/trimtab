@@ -1,6 +1,13 @@
-//! Daily agent: run the checks, compare with saved state, push what got worse and a weekly
-//! summary to the admin's own ntfy server. Report-only: nothing here accepts commands.
+//! Daily agent: run the checks, compare with saved state, and tell the admin what got worse
+//! plus a weekly summary. Two ways out:
+//! - paired with the Trimtab app (`TRIMTAB_PAIR_CODE`): end-to-end encrypted, any ntfy relay,
+//!   a full report every run so the app can spot a silent device;
+//! - not paired: plain ntfy notifications to the admin's own server, for the stock ntfy app.
+//!
+//! Report-only: nothing here accepts commands.
 use crate::checks::{ymd, Finding, Status};
+use crate::{Msg, Note};
+use hearth_core::client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -156,7 +163,6 @@ pub struct Config {
     pub server: String,
     pub topic: String,
     pub token: Option<String>,
-    pub device: String,
 }
 
 fn host_of(url: &str) -> Option<(&str, &str)> {
@@ -171,7 +177,7 @@ fn host_of(url: &str) -> Option<(&str, &str)> {
 pub fn check_server(server: &str, has_token: bool) -> Result<(), String> {
     let (scheme, host) = host_of(server).ok_or("TRIMTAB_NTFY_URL is not a URL")?;
     if host == "ntfy.sh" || host.ends_with(".ntfy.sh") {
-        return Err("refusing public ntfy.sh: reports are not end-to-end encrypted yet, so use your own ntfy server".into());
+        return Err("refusing public ntfy.sh for plain reports: use your own ntfy server, or pair with the Trimtab app (TRIMTAB_PAIR_CODE) for end-to-end encryption".into());
     }
     let local = matches!(host, "localhost" | "127.0.0.1" | "::1");
     if scheme != "https" && !local {
@@ -195,10 +201,7 @@ impl Config {
             Some(std::fs::read_to_string(format!("{dir}/ntfy-token")).ok()?.trim().to_string())
         });
         check_server(&server, token.is_some())?;
-        let device = var("TRIMTAB_DEVICE_NAME").unwrap_or_else(|| {
-            std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string()
-        });
-        Ok(Config { server: server.trim_end_matches('/').to_string(), topic, token, device })
+        Ok(Config { server: server.trim_end_matches('/').to_string(), topic, token })
     }
 }
 
@@ -245,14 +248,27 @@ pub fn save(path: &PathBuf, state: &State) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-/// One run: at most one message. Summary if due (it covers everything), else an alert if
-/// anything got worse. State is saved even when the push fails, minus the "reported" marks,
-/// so the next run tries again.
+fn var(k: &str) -> Option<String> {
+    std::env::var(k).ok().filter(|v| !v.trim().is_empty())
+}
+
+/// One run. Unpaired: at most one ntfy message, the summary if due (it covers everything),
+/// else an alert if anything got worse. Paired: the report every run, carrying that same
+/// message for the app to show. State is saved even when sending fails, minus the
+/// "reported" marks, so the next run tries again.
 pub fn run(findings: &mut [Finding], now: u64, dry_run: bool) -> Result<(), String> {
     let path = state_path();
+    let pairing = path.with_file_name("pairing.json");
     let mut state = load(&path);
-    let cfg = if dry_run { None } else { Some(Config::from_env()?) };
-    let device = cfg.as_ref().map_or_else(|| "this device".to_string(), |c| c.device.clone());
+    let device = var("TRIMTAB_DEVICE_NAME").unwrap_or_else(crate::hostname);
+
+    if let (false, false, Some(code)) = (dry_run, client::is_paired(&pairing, None), var("TRIMTAB_PAIR_CODE")) {
+        std::fs::create_dir_all(path.parent().ok_or("bad state path")?).map_err(|e| e.to_string())?;
+        client::pair(&pairing, None, &crate::admin::decode_code(&code)?, &device).map_err(|e| format!("pairing failed: {e:#}"))?;
+        println!("paired: reports now go end-to-end encrypted to the Trimtab app");
+    }
+    let paired = client::is_paired(&pairing, None);
+    let cfg = if dry_run || paired { None } else { Some(Config::from_env()?) };
 
     let worse = update(&mut state, findings, now);
     let summary = summary_due(&state, now);
@@ -264,21 +280,30 @@ pub fn run(findings: &mut [Finding], now: u64, dry_run: bool) -> Result<(), Stri
         None
     };
 
-    let Some(msg) = msg else {
-        println!("nothing new to report");
-        return if dry_run { Ok(()) } else { save(&path, &state) };
-    };
-    let Some(cfg) = cfg else {
-        println!("[dry run, not sent, state not saved]\n{}\n{}", msg.title, msg.body);
+    if dry_run {
+        match &msg {
+            Some(m) => println!("[dry run, not sent, state not saved]\n{}\n{}", m.title, m.body),
+            None => println!("nothing new to report"),
+        }
         return Ok(());
+    }
+    let sent = if paired {
+        let report = crate::fit(crate::report(&device, findings, now));
+        let notify = msg.as_ref().map(|m| Note { title: m.title.clone(), priority: m.priority });
+        // ponytail: no ntfy token on the encrypted path (hearth-core's client sends none); add when a paired relay needs auth
+        client::send(&pairing, None, Msg::Report { report, notify }).map_err(|e| format!("send failed: {e:#}"))
+    } else if let (Some(cfg), Some(m)) = (&cfg, &msg) {
+        push(cfg, m)
+    } else {
+        println!("nothing new to report");
+        return save(&path, &state);
     };
-    let sent = push(&cfg, &msg);
     if sent.is_ok() {
         mark_reported(&mut state, findings, &worse);
         if summary {
             state.last_summary = now;
         }
-        println!("sent: {}", msg.title);
+        println!("sent: {}", msg.as_ref().map_or("report", |m| m.title.as_str()));
     }
     save(&path, &state)?;
     sent
